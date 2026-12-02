@@ -4,6 +4,7 @@
 import getpass
 import json
 import re
+import string
 from pathlib import Path
 from Crypto.Protocol.KDF import PBKDF2
 from Crypto.Hash import SHA256
@@ -17,13 +18,49 @@ DATA_DIR = Path("data") #creating directory variable
 USER_FILE = DATA_DIR / "user.json" # creating user file variable equal to 
 #"user.json" located in DATA_DIR directory
 
+def check_password_strength(password):
+    # check if password is at least 10 characters long
+    if len(password) < 10:
+        return False
 
+    # check if password contains at least one uppercase letter
+    if not any(char.isupper() for char in password):
+        return False
+
+    # check if password contains at least one lowercase letter
+    if not any(char.islower() for char in password):
+        return False
+
+    # check if password contains at least one digit
+    if not any(char.isdigit() for char in password):
+        return False
+
+    # check if password contains at least one special character
+    special_characters = string.punctuation
+    if not any(char in special_characters for char in password):
+        return False
+
+    return True
 def register():
     # get input data from user
     name = input("Enter full name: ").strip()
     email = input("Enter email address: ").strip().lower()
-    password = getpass.getpass("Enter Password: ")
-    confirmation = getpass.getpass("Re-enter Password: ")
+    while True: #loop until valid password
+        password = getpass.getpass("Enter Password: ")
+        if not check_password_strength(password): #print reqirments if password is not strong enough
+            print("Password must contain:")
+            print("- At least 10 characters")
+            print("- At least one uppercase letter")
+            print("- At least one lowercase letter")
+            print("- At least one digit")
+            print("- At least one special character")
+            continue
+
+        confirmation = getpass.getpass("Re-enter Password: ")
+        if password != confirmation:
+            print("Passwords do not match. Please try again.")
+            continue
+        break
 
     # input validation 
     if not name or not email or not password:
@@ -36,6 +73,10 @@ def register():
 
     if password != confirmation:
         print("Passwords do not match")
+        return
+
+    if not check_password_strength(password):
+        print("Password does not meet strength requirements")
         return
 
     # hash password using helper func
