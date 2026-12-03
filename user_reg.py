@@ -44,7 +44,12 @@ def check_password_strength(password):
 def register():
     # get input data from user
     name = input("Enter full name: ").strip()
-    email = input("Enter email address: ").strip().lower()
+    while(True):
+        email = input("Enter email address: ").strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            print("Invalid email address")
+            continue
+        break
     while True: #loop until valid password
         password = getpass.getpass("Enter Password: ")
         if not check_password_strength(password): #print reqirments if password is not strong enough
@@ -65,10 +70,6 @@ def register():
     # input validation 
     if not name or not email or not password:
         print("All fields are required to register")
-        return
-
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        print("Invalid email address")
         return
 
     if password != confirmation:

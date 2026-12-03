@@ -58,7 +58,7 @@ def decrypt_private_key(user, password):
         raise ValueError("Invalid private key authentication tag")
     encryption_key = PBKDF2(password.encode("utf-8"), salt, 32, count = 100000, hmac_hash_module=SHA256)
     cipher = AES.new(encryption_key, AES.MODE_GCM, nonce=nonce)
-    private_key_pem = cipher.decrpyt_and_verify(ciphertext,tag)
+    private_key_pem = cipher.decrypt_and_verify(ciphertext,tag)
     private_key = RSA.import_key(private_key_pem)
     return private_key
 def login():
