@@ -137,7 +137,8 @@ def listen(stop_event):
             elif data['type'] == "response":
                 for contact in user_data['contacts']:
                     if contact['full_name'] == data['name'] and contact['email'] == data['email']:
-                        buffer.append({'name': data['name'], 'email': data['email']}) 
+                        with buffer_lock:
+                            buffer.append({'name': data['name'], 'email': data['email']}) 
                         break
                     
         except socket.timeout:
