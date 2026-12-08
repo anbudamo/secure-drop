@@ -22,7 +22,7 @@ buffer = []
 def register():
     while True:
         # get input data from user
-        name = input("Enter full name: ").strip()
+        name = input("Enter full name: ").strip().lower()
         email = input("Enter email address: ").strip().lower()
 
         # input validation 
@@ -123,21 +123,23 @@ def listen(stop_event):
                 continue
 
             if data['type'] == "discovery":
-                email = user_data['contacts'].get(data['name'])
-                if email == data['email']:
-                    response = {
-                        'type': 'response',
-                        'name': user_data['full_name'],
-                        'email': user_data['email']
-                    }
-                    # print(f'Received broadcast from {client_address}')
-                    udp_socket.sendto(json.dumps(response).encode("utf-8"), client_address)
+                for contact in user_data['contacts']:
+                    if contact['full_name'] == data['name'] and contact['email'] == data['email']:
+                        response = {
+                            'type': 'response',
+                            'name': user_data['name'],
+                            'email': user_data['email']
+                        }
+                        # print(f'Received broadcast from {client_address}')
+                        udp_socket.sendto(json.dumps(response).encode("utf-8"), client_address)
+                        break
+                    
             elif data['type'] == "response":
-                email = user_data['contacts'].get(data['name'])
-                if email == data['email']:
-                    buffer.append({'name': data['name'], 'email': data['email']}) 
-
-            
+                for contact in user_data['contacts']:
+                    if contact['full_name'] == data['name'] and contact['email'] == data['email']:
+                        buffer.append({'name': data['name'], 'email': data['email']}) 
+                        break
+                    
         except socket.timeout:
             continue
 
