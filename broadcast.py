@@ -5,7 +5,6 @@ import re
 import os
 from time import sleep
 
-
 ### set up udp socket
 broadcast_ip = '255.255.255.255'  # broadcast address
 server_ip = '0.0.0.0'  # listen on all interfaces
@@ -33,7 +32,10 @@ tcp_socket = create_tcp_socket(server_ip, tcp_server_port)
 
 buffer_lock = threading.Lock()
 buffer = []
-
+pending_transfer = None
+transfer_accepted = False
+Transfer_event = threading.Event()
+transfer_lock = threading.Lock()
 def register():
     while True:
         # get input data from user
@@ -84,8 +86,7 @@ def list_contacts():
     contacts = discover_contacts()
 
     for contact in contacts:
-        print(f'* {contact['name']}: <{contact['email']}>')
-
+        print(f"* {contact['name']}: <{contact['email']}>")
 
 def add_contact():
     while True:
@@ -112,7 +113,7 @@ def send():
         print("Email entered is invalid")
         return
     # get file path
-    file_path = input("Enter File Path: ").strip().lower()
+    file_path = input("Enter File Path: ").strip()
     # validate file path
     if not os.path.isfile(file_path):
         print("File path entered is invalid")
@@ -128,16 +129,55 @@ def send():
         return
 
     # tcp client send
-    client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    client_socket.settimeout(2)
-    client_socket.connect((target['ip'], tcp_server_port))
-    client_socket.sendall(b'hello')
-    client_socket.close()
+    try:
+        client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with client_socket:
+            client_socket.settimeout(2)
+            client_socket.connect((target['ip'], tcp_server_port))
+            file_info = {
+                "filename": os.path.basename(file_path),
+                "file_size": os.path.getsize(file_path)
+            }
+            # Convert file information into bytes
+            metadata = json.dumps(file_info).encode("utf-8")
 
-    return 
+            # Send the length of the metadata
+            client_socket.sendall(len(metadata).to_bytes(4, "big"))
 
+            # Send the metadata
+            client_socket.sendall(metadata)
+            client_socket.settimeout(60)
+            response = receive_exact(client_socket, 1)
+            if response != b"Y":
+                print("File transfer rejected")
+                return
+            client_socket.settimeout(2)
+            print("File transfer accepted")
+            with open(file_path, "rb") as file:
+                while True:
+                    chunk = file.read(4096)
+                    if not chunk:
+                        break
+                    client_socket.sendall(chunk)
+            confirmation = receive_exact(client_socket, 1)
+            if confirmation == b"5":
+                print("file transfer successful")
+            else:
+                print("File transfer failed")
+    except socket.timeout:
+        print("File transfer timed out")
+    except ConnectionError as e:
+        print(f"connection failed: {e}")
+    except OSError as e:
+        print(f"File transfer failed: {e}")
 def secure_drop_shell():
+    global transfer_accepted
     print('type "help" for commands') #help command
+    print('  "add" -> Add a contact')
+    print('  "list" -> List online contacts')
+    print('  "send" -> Send a file')
+    print('  "accept" -> Accept incoming file')
+    print('  "reject" -> Reject incoming file')
 
     while True:
         command = input("secure_drop> ").strip().lower() # reads command with secure_drop> format
@@ -154,6 +194,17 @@ def secure_drop_shell():
             continue
         elif command == "send":
             send()
+        elif command in ("accept", "reject"):
+            with transfer_lock:
+                if pending_transfer is None:
+                    print("There is no pending file transfer.")
+                elif Transfer_event.is_set():
+                    print("Decesion already submitted")
+                else:
+                    transfer_accepted = command == "accept"
+                    Transfer_event.set()
+                    print(f"File transfer {command}ed.")
+        
         elif command == "":# if blank continue running
             continue
         else:# if any other input print error message
@@ -195,27 +246,86 @@ def listen(stop_event):
     return 
 
 def listen_tcp(stop_event):
+    global pending_transfer, transfer_accepted
     print(f'TCP server is running on {server_ip}:{tcp_server_port}')
     while not stop_event.is_set():
         try:
             client_socket, client_address = tcp_socket.accept()
-            chunks = []
+
             with client_socket:
                 client_socket.settimeout(2)
-                while True:
-                    chunk = client_socket.recv(1024)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
+                metadata_length = int.from_bytes(receive_exact(client_socket, 4), "big")
+                if not 0 < metadata_length <= 4096:
+                    raise ValueError("Invalid metadata length")
+                metadata = receive_exact(client_socket, metadata_length)
+                file_info = json.loads(metadata.decode("utf-8"))
+                filename = file_info["filename"]
+                file_size = file_info["file_size"]
+                if not isinstance(filename, str) or not filename.strip():
+                    raise ValueError("Invalid filename")
+                if "/" in filename or "\\" in filename or filename in (".",".."):
+                    raise ValueError("Invalid filename")
+                if type(file_size) is not int or file_size < 0:
+                    raise ValueError("Invalid file size")
+                
 
-                raw_data = b"".join(chunks)
-            # save to file
-            with open("./data.txt", "wb") as f:
-                f.write(raw_data)
+                with transfer_lock:
+                    Transfer_event.clear()
+                    transfer_accepted = False
+                    pending_transfer = file_info
+                print(f"\nIncoming file: {filename}")
+                print(f"File size: {file_size} bytes")
+                print('  "accept" -> Accept incoming file')
+                print('  "reject" -> Reject incoming file')
+                Transfer_event.wait(timeout=55)
+                with transfer_lock:
+                    accepted = Transfer_event.is_set() and transfer_accepted
+                    pending_transfer = None
+                    Transfer_event.clear()
+                if not accepted:
+                    client_socket.sendall(b"N")
+                    print("File Transfer rejected")
+                    continue
+                client_socket.sendall(b"Y")
+                os.makedirs("received_files", exist_ok=True)
+                save_path = os.path.join("received_files", filename)
+                remaining_bytes = file_size
+                with open(save_path, "xb") as f:
+                    try:
+                        while remaining_bytes > 0:
+                            chunk = client_socket.recv(min(4096, remaining_bytes))
+                            if not chunk: 
+                                raise ConnectionError("Incomplete file transfer")
+                            f.write(chunk)
+                            remaining_bytes -= len(chunk)
+                    except(OSError, ConnectionError):
+                        f.close()
+                        os.remove(save_path)
+                        raise
+
+                print("File data recieved")
+                client_socket.sendall(b"5")
         except socket.timeout:
             continue
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            print(f"File transfer fail: {e}")
+            continue
 
-user_data = register()
+user_data = register()      
+#create function to transfer file
+
+def receive_exact(client_socket, size):
+    data = bytearray()
+
+    while len(data) < size:
+        chunk = client_socket.recv(size - len(data))
+
+        if not chunk:
+            raise ConnectionError("Connection closed before all data was received")
+
+        data.extend(chunk)
+
+    return bytes(data)
 
 stop_event = threading.Event()
 udp_thread = threading.Thread(target=listen, args=(stop_event,))
@@ -227,4 +337,6 @@ secure_drop_shell()
 
 stop_event.set()
 udp_thread.join()
+tcp_thread.join()
 udp_socket.close()
+tcp_socket.close()
