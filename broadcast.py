@@ -2,6 +2,7 @@ import socket
 import json
 import threading
 import re
+from time import sleep
 
 
 ### set up udp socket
@@ -15,6 +16,8 @@ udp_socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 # set communication timeout (seconds)
 udp_socket.settimeout(2)
 
+buffer_lock = threading.Lock()
+buffer = []
 
 def register():
     while True:
@@ -41,9 +44,7 @@ def register():
         print("User Registered.")
         return user_data
 
-def list_contacts():
-    print("The following contacts are online:")
-
+def discover_contacts():
     # broadcast to clients 
     data = {
         "type": "discovery", 
@@ -52,14 +53,24 @@ def list_contacts():
         }
     udp_socket.sendto(json.dumps(data).encode("utf-8"), (broadcast_ip, server_port))
 
-    # receive and print out responses
-    # while True:
-    #     try:
-    #         data, server_address = udp_socket.recvfrom(1024)
-    #         print(f"Received from {server_address}: {data.decode('utf-8')}")
+    sleep(1)
 
-    #     except socket.timeout:
-    #         break
+    contacts = []
+    with buffer_lock:
+        contacts = buffer.copy()
+        buffer.clear()
+
+    return contacts
+
+
+def list_contacts():
+    print("The following contacts are online:")
+
+    contacts = discover_contacts()
+
+    for contact in contacts:
+        print(f'* {contact['name']}: <{contact['email']}>')
+
 
 def add_contact():
     while True:
@@ -112,14 +123,21 @@ def listen(stop_event):
                 continue
 
             if data['type'] == "discovery":
-                response = {
-                    'type': 'response',
-                    **user_data
-                }
-                print(f'Received broadcast from {client_address}')
-                udp_socket.sendto(json.dumps(response).encode("utf-8"), client_address)
+                email = user_data['contacts'].get(data['name'])
+                if email == data['email']:
+                    response = {
+                        'type': 'response',
+                        'name': user_data['full_name'],
+                        'email': user_data['email']
+                    }
+                    # print(f'Received broadcast from {client_address}')
+                    udp_socket.sendto(json.dumps(response).encode("utf-8"), client_address)
             elif data['type'] == "response":
-                print(f'* {data['name']}: <{data['email']}>')
+                email = user_data['contacts'].get(data['name'])
+                if email == data['email']:
+                    buffer.append({'name': data['name'], 'email': data['email']}) 
+
+            
         except socket.timeout:
             continue
 
