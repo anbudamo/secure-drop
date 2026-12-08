@@ -1,4 +1,3 @@
-data/
-ca/
-__pycache__
-.DS_Store
+received_files/
+test.txt
+__pycache__/
