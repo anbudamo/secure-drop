@@ -8,6 +8,54 @@ from Crypto.Cipher import AES
 DATA_DIR = Path("data") #creates directory
 USER_FILE = DATA_DIR / "user.json" #creates user file "user.json" which will be located in DATA_DIR directory
 
+def get_user_profile(cookie):
+    user = load_user()
+
+    if user is None:
+        return None
+
+    contacts = []
+
+    for contact in user.get("contacts", []):
+        full_name_ciphertext = bytes.fromhex(contact['full_name'])
+        email_ciphertext = bytes.fromhex(contact['email'])
+
+        name_cipher = AES.new(
+            cookie,
+            AES.MODE_GCM,
+            nonce=full_name_ciphertext[:16]
+        )
+
+        full_name_tag = full_name_ciphertext[16:32]
+        full_name_enc = full_name_ciphertext[32:]
+
+        full_name = name_cipher.decrypt_and_verify(
+            full_name_enc, full_name_tag
+        )
+
+        email_cipher = AES.new(
+            cookie,
+            AES.MODE_GCM,
+            nonce=email_ciphertext[:16]
+        )
+
+        email_tag = email_ciphertext[16:32]
+        email_enc = email_ciphertext[32:]
+
+        email = email_cipher.decrypt_and_verify(
+            email_enc, email_tag
+        )
+
+        contacts.append({
+            "full_name": full_name.decode(),
+            "email": email.decode()
+        })
+
+    return {
+        "name": user["name"],
+        "email": user["email"],
+        "contacts": contacts
+    }
 def load_user():
     try:    # open file while handling possible error
         with USER_FILE.open("r", encoding ="utf-8") as file: #opens file for reading
@@ -50,26 +98,18 @@ def add_contact(cookie):
     return 
 
 def list_contacts(cookie):
-    print("The following contacts are online:")
-    user = load_user()
-    if user is None:
+    print("Your contacts:")
+
+    profile = get_user_profile(cookie)
+
+    if profile is None:
         return
-    contacts = user.get("contacts", [])
+
+    contacts = profile["contacts"]
+
     if not contacts:
-        print("You have no contacts added.  Type 'add' to add contacts")
-        return 
-    
-    # print users contacts
+        print("You have no contacts added. Type 'add' to add a contact.")
+        return
+
     for contact in contacts:
-        full_name_ciphertext = bytes.fromhex(contact['full_name'])
-        email_ciphertext = bytes.fromhex(contact['email'])
-
-        name_cipher = AES.new(cookie, AES.MODE_GCM, nonce=full_name_ciphertext[:16])
-        full_name_tag, full_name_enc = full_name_ciphertext[16:32], full_name_ciphertext[32:]
-        full_name = name_cipher.decrypt_and_verify(full_name_enc, full_name_tag)
-
-        email_cipher = AES.new(cookie, AES.MODE_GCM, nonce=email_ciphertext[:16])
-        email_tag, email_enc = email_ciphertext[16:32], email_ciphertext[32:]
-        email = email_cipher.decrypt_and_verify(email_enc, email_tag)
-
-        print(f"* {full_name.decode()} <{email.decode()}>")
+        print(f"* {contact['full_name']} <{contact['email']}>")

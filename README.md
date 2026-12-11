@@ -13,12 +13,6 @@ pip3 install -r requirements.txt
 
 ## Run
 
-Register user
-```
-python3 user_reg.py
+python3 main.py
 ```
 
-Login user
-```
-python3 user_login.py
-```

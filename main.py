@@ -1,5 +1,8 @@
 from user_login import login, USER_FILE
 from user_reg import register
+from secureDropShell import secure_drop_shell
+from networking import start_networking, stop_networking
+from add_contacts import get_user_profile
 
 def main():
     if not USER_FILE.exists():
@@ -20,7 +23,24 @@ def main():
                 continue
 
     else:
-        login()
+        result = login()
+        
+    if not result:
+        print("Login failed")
+        return
+        
+    cookie, private_key = result
+    profile = get_user_profile(cookie)
+
+    if profile is None:
+        return
+
+    start_networking(profile)
+    
+    try:
+        secure_drop_shell(cookie)
+    finally:
+        stop_networking()
         
 if __name__ == "__main__":
     main()

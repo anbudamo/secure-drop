@@ -11,7 +11,7 @@ from Crypto.Cipher import AES
 from Crypto.PublicKey import RSA
 from Crypto.Random import get_random_bytes
 
-from add_contacts import add_contact, list_contacts
+#from add_contacts import add_contact, list_contacts
 
 DATA_DIR = Path ("data") #creates directory
 USER_FILE = DATA_DIR / "user.json" #creates user file "user.json" which will be located in DATA_DIR directory
@@ -97,37 +97,37 @@ def login():
             private_key = decrypt_private_key(user, password)
             password = None
             print("Welcome to SecureDrop") # login authenticated goto secure shell
-            secure_drop_shell(session_cookie, private_key)
-            return 
+        ##    secure_drop_shell(session_cookie, private_key)
+            return session_cookie, private_key
 
         password = None 
         print("Email and password combination failed to login\n")
 
-def secure_drop_shell(cookie, private_key):
-    print('type "help" for commands') #help command
-
-    while True:
-        command = input("secure_drop> ").strip().lower() # reads command with secure_drop> format
-        if command == "help": #if help is the command print comands
-            print('  "add"  -> Add a new contact')
-            print('  "list" -> List all online contacts')
-            print('  "send" -> Transfer file to contact')
-            print('  "exit" -> Exit Securedrop')
-        elif command == "exit": # if exit end program
-            print("Exiting SecureDrop.")
-            break
-        elif command == "add": # if add command
-            add_contact(cookie)
-            continue
-        elif command == "list": # if list command
-            list_contacts(cookie)
-            continue
-        elif command in ("send"): # if other commands run approiate program
-            print("NOT IMPLEMENTED YET")
-        elif command == "":# if blank continue running
-            continue
-        else:# if any other input print error message
-            print("Unkwon command. type 'help' for commands")
+#def secure_drop_shell(cookie, private_key):
+#    print('type "help" for commands') #help command
+#
+#    while True:
+#        command = input("secure_drop> ").strip().lower() # reads command with secure_drop> format
+#        if command == "help": #if help is the command print comands
+#            print('  "add"  -> Add a new contact')
+#            print('  "list" -> List all online contacts')
+#            print('  "send" -> Transfer file to contact')
+#            print('  "exit" -> Exit Securedrop')
+#        elif command == "exit": # if exit end program
+#            print("Exiting SecureDrop.")
+#            break
+#        elif command == "add": # if add command
+#            add_contact(cookie)
+#            continue
+#        elif command == "list": # if list command
+#            list_contacts(cookie)
+#            continue
+#        elif command in ("send"): # if other commands run approiate program
+#            print("NOT IMPLEMENTED YET")
+#        elif command == "":# if blank continue running
+#            continue
+#        else:# if any other input print error message
+#            print("Unkwon command. type 'help' for commands")
 
 if __name__ == "__main__":
     try:
