@@ -6,7 +6,7 @@ import broadcast
 
 
 
-def start_networking(profile):
+def start_networking(profile, key):
     global stop_event, udp_thread, tcp_thread
 
     # make the logged-in user's information available to broadcast.py
@@ -31,7 +31,7 @@ def start_networking(profile):
     # start UDP and TCP listeners.
     udp_thread = threading.Thread(target=broadcast.listen, args=(stop_event,))
 
-    tcp_thread = threading.Thread(target=broadcast.listen_tcp, args=(stop_event,))
+    tcp_thread = threading.Thread(target=broadcast.listen_tcp, args=(stop_event,key))
 
     udp_thread.start()
     tcp_thread.start()

@@ -3,6 +3,7 @@ from user_reg import register
 from secureDropShell import secure_drop_shell
 from networking import start_networking, stop_networking
 from add_contacts import get_user_profile
+from Crypto.Random import get_random_bytes
 
 def main():
     if not USER_FILE.exists():
@@ -35,10 +36,10 @@ def main():
     if profile is None:
         return
 
-    start_networking(profile)
-    
+    key = get_random_bytes(32)
+    start_networking(profile,key)
     try:
-        secure_drop_shell(cookie)
+        secure_drop_shell(cookie, key)
     finally:
         stop_networking()
         
