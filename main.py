@@ -3,7 +3,7 @@ from user_reg import register
 from secureDropShell import secure_drop_shell
 from networking import start_networking, stop_networking
 from add_contacts import get_user_profile
-from Crypto.Random import get_random_bytes
+
 
 def main():
     if not USER_FILE.exists():
@@ -35,11 +35,12 @@ def main():
 
     if profile is None:
         return
-
-    key = get_random_bytes(32)
-    start_networking(profile,key)
+    cert_file = "tls/peer1.crt"
+    key_file = "tls/peer1_key.pem"
+    ca_file = "tls/ca.crt"
+    start_networking(profile, cert_file, key_file, ca_file)
     try:
-        secure_drop_shell(cookie, key)
+        secure_drop_shell(cookie)
     finally:
         stop_networking()
         

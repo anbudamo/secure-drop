@@ -1,6 +1,6 @@
 from add_contacts import add_contact, list_contacts
 from broadcast import respond_to_transfer, send, list_online_contacts
-def secure_drop_shell(cookie, key):
+def secure_drop_shell(cookie):
     ##global transfer_accepted
     print('type "help" for commands') #help command
     print('  "add" -> Add a contact')
@@ -23,7 +23,7 @@ def secure_drop_shell(cookie, key):
             list_online_contacts()
             continue
         elif command == "send":
-            send(key)
+            send()
         elif command in ("accept", "reject"):
             respond_to_transfer(command == "accept")
         
