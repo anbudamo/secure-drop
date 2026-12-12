@@ -93,7 +93,38 @@ def verify_certificate(signed_cert):
 if __name__ == "__main__":
         ca_key = _load_ca_key()
         print("ca initialized")
+def initialize_tls_ca():
+    # Create the TLS directory if it does not exist
+    TLS_CA_CERT.parent.mkdir(parents=True, exist_ok=True)
+
+    # Reuse the existing CA if both files exist
+    if TLS_CA_CERT.exists() and TLS_CA_KEY.exists():
+        return
+
+    # Do not overwrite an incomplete CA
+    if TLS_CA_CERT.exists() or TLS_CA_KEY.exists():
+        raise RuntimeError("Incomplete TLS CA configuration")
+
+    # Generate the simulated CA certificate and private key
+    subprocess.run([
+        "openssl", "req",
+        "-x509",
+        "-newkey", "rsa:2048",
+        "-keyout", str(TLS_CA_KEY),
+        "-out", str(TLS_CA_CERT),
+        "-days", "365",
+        "-sha256",
+        "-nodes",
+        "-subj", "/CN=SecureDrop CA",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign"
+    ], check=True)
+
+    print("TLS Certificate Authority initialized.")
+
 def issue_tls_certificate(verified_email, csr_file, cert_file):
+    initialize_tls_ca()
+    indentity = get_tls_identity(verified_email)
     # Generate the verified user's TLS identity
     identity = get_tls_identity(verified_email)
 
@@ -126,3 +157,4 @@ def issue_tls_certificate(verified_email, csr_file, cert_file):
         extensions.unlink(missing_ok=True)
 
     return cert_file
+
