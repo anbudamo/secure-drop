@@ -11,12 +11,14 @@ from Crypto.PublicKey import RSA
 from Crypto.Signature import pss
 from Crypto.Hash import SHA256
 from Crypto.Random import get_random_bytes
- 
+import subprocess
+from secure_connection import get_tls_identity
 CA_DIR = Path("ca")
 CA_KEY_FILE = CA_DIR / "ca_private.pem"
 CA_PUB_FILE = CA_DIR / "ca_public.pem"
 CERT_LIFETIME = 365 * 24 * 3600  # one year in seconds
- 
+TLS_CA_CERT = Path("tls/ca.crt")
+TLS_CA_KEY = Path("tls/ca_key.pem")
 # helper function to convert python obj to json string
 def _canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -91,3 +93,36 @@ def verify_certificate(signed_cert):
 if __name__ == "__main__":
         ca_key = _load_ca_key()
         print("ca initialized")
+def issue_tls_certificate(verified_email, csr_file, cert_file):
+    # Generate the verified user's TLS identity
+    identity = get_tls_identity(verified_email)
+
+    # Define the certificate security requirements
+    extensions = Path(cert_file).with_suffix(".ext")
+
+    extensions.write_text(
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=serverAuth,clientAuth\n"
+        f"subjectAltName=DNS:{identity}\n"
+    )
+
+    try:
+        # Sign the user's certificate using the trusted CA
+        subprocess.run([
+            "openssl", "x509", "-req",
+            "-in", str(csr_file),
+            "-CA", str(TLS_CA_CERT),
+            "-CAkey", str(TLS_CA_KEY),
+            "-CAcreateserial",
+            "-out", str(cert_file),
+            "-days", "365",
+            "-sha256",
+            "-extfile", str(extensions)
+        ], check=True)
+
+    finally:
+        # Remove the temporary extensions file
+        extensions.unlink(missing_ok=True)
+
+    return cert_file

@@ -3,7 +3,7 @@ from user_reg import register
 from secureDropShell import secure_drop_shell
 from networking import start_networking, stop_networking
 from add_contacts import get_user_profile
-
+from secure_connection import get_tls_identity
 
 def main():
     if not USER_FILE.exists():
@@ -35,8 +35,10 @@ def main():
 
     if profile is None:
         return
-    cert_file = "tls/peer1.crt"
-    key_file = "tls/peer1_key.pem"
+    email = profile["email"]
+    identity = get_tls_identity(email)
+    cert_file = f"tls/{identity}.crt"
+    key_file = f"tls/{identity}_key.pem"
     ca_file = "tls/ca.crt"
     start_networking(profile, cert_file, key_file, ca_file)
     try:

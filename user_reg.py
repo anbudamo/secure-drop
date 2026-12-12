@@ -9,10 +9,10 @@ from pathlib import Path
 from Crypto.Protocol.KDF import PBKDF2
 from Crypto.Hash import SHA256
 from Crypto.Random import get_random_bytes
-from ca import issue_certificate
+from ca import issue_certificate, issue_tls_certificate
 from Crypto.PublicKey import RSA
 from Crypto.Cipher import AES
-
+from secure_connection import generate_tls_credentials
 DATA_DIR = Path("data") #creating directory variable
 
 USER_FILE = DATA_DIR / "user.json" # creating user file variable equal to 
@@ -92,8 +92,9 @@ def register():
     encrypted_private_key_data = encrypt_private_key(private_key_pem, password)
     # get certificate from trusted CA (simulated in this case with ca.py)
     certificate = issue_certificate(name, email, public_key_pem.decode("utf-8"))
-    
-    
+    key_file, csr_file, cert_file = generate_tls_credentials(email)
+    if not cert_file.exists():
+        issue_tls_certificate(email, csr_file, cert_file)   
     # creat dictionary containing user info
     user_data = {
             "name": name,

@@ -9,7 +9,8 @@ from file_integrity import calculate_file_hash, verify_file_hash
 from secure_connection import (
     connect_to_peer,
     accept_secure_connection,
-    get_peer_hostname
+    get_peer_hostname, 
+    get_tls_identity
 )
 # Network configuration
 broadcast_ip = "255.255.255.255"
@@ -62,22 +63,6 @@ def list_online_contacts():
     for contact in contacts:
         print(f"* {contact['name']}: <{contact['email']}>")
 
-#def add_contact():
-#    while True:
-#        # get full name and email address
-#        full_name = input("Enter Full Name: ").strip().lower()
-#        email = input("Enter Email Address: ").strip().lower()
-#
-#        # inputs are required
-#        if not full_name or not email:
-#            print("Full Name and Email Address required to add a contact")
-#            continue 
-#
-#        # add new contact to user's data
-#        user_data['contacts'].append({'full_name': full_name, 'email': email})
-#
-#        print("Contact Added.")
-#        return 
 def prepare_file(file_path):
     # Calculate the SHA-256 hash of the original file
     file_hash = calculate_file_hash(file_path)
@@ -152,7 +137,7 @@ def send():
             # Connect to the receiving user
             tcp_client.connect((target["ip"], tcp_server_port))
             # Temporary certificate identity for testing
-            peer_hostname = "peer2"
+            peer_hostname = get_tls_identity(email)
             # Establish the TLS connection
             with connect_to_peer(tcp_client, client_context, peer_hostname) as client_socket:
                 print("Secure connection:", client_socket.version())
@@ -203,39 +188,6 @@ def respond_to_transfer(accept):
 
     print("File transfer decision submitted.")
 
-#def secure_drop_shell():
-#    global transfer_accepted
-#    print('type "help" for commands') #help command
-#    print('  "add" -> Add a contact')
-#    print('  "list" -> List online contacts')
-#    print('  "send" -> Send a file')
-#    print('  "accept" -> Accept incoming file')
-#    print('  "reject" -> Reject incoming file')
-#
-#    while True:
-#        command = input("secure_drop> ").strip().lower() # reads command with secure_drop> format
-#        if command == "help": #if help is the command print comands
-#            print('  "exit" -> Exit Securedrop')
-#        elif command == "exit": # if exit end program
-#            print("Exiting SecureDrop.")
-#            break
-#        elif command == "add": # if add command
-#            add_contact()
-#            continue
-#        elif command == "list": # if list command
-#            list_contacts()
-#            continue
-#        elif command == "send":
-#            send()
-#        elif command in ("accept", "reject"):
-#            respond_to_transfer(command == "accept")
-#        
-#        elif command == "":# if blank continue running
-#            continue
-#        else:# if any other input print error message
-#            print("Unkwon command. type 'help' for commands")
-
-
 def listen(stop_event):
     print(f'UDP server is running on {server_ip}:{udp_server_port}')
     while not stop_event.is_set():
@@ -284,7 +236,14 @@ def listen_tcp(stop_event):
                 with accept_secure_connection(tcp_client, server_context) as client_socket:
                     # Retrieve the authenticated certificate identity
                     peer_hostname = get_peer_hostname(client_socket)
-                    print("Connected peer:", peer_hostname)
+                    authenticated_contact = None
+                    for contact in user_data["contacts"]:
+                        if get_tls_identity(contact["email"]==peer_hostname):
+                            authenticated_contact = contact
+                            break
+                    if authenticated_contact is None:
+                        raise ValueError("sender is not a trusted contact")
+                    print("Authenticated sender:", authenticated_contact["email"])
                     print("Secure connection:", client_socket.version())
                     client_socket.settimeout(2)
                     # Receive the length of the metadata
@@ -385,16 +344,3 @@ def receive_exact(client_socket, size):
 
     return bytes(data)
 
-#stop_event = threading.Event()
-#udp_thread = threading.Thread(target=listen, args=(stop_event,))
-#udp_thread.start()
-#tcp_thread = threading.Thread(target=listen_tcp, args=(stop_event,))
-#tcp_thread.start()
-#
-###secure_drop_shell()
-#
-#stop_event.set()
-#udp_thread.join()
-#tcp_thread.join()
-#udp_socket.close()
-#tcp_socket.close()
