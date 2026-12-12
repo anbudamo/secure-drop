@@ -4,6 +4,9 @@ import json
 import threading
 import os
 from time import sleep
+import tempfile
+from file_encryption import encrypt_file, decrypt_file
+from file_integrity import calculate_file_hash, verify_file_hash
 
 # Network configuration
 broadcast_ip = "255.255.255.255"
@@ -70,8 +73,73 @@ def list_online_contacts():
 #
 #        print("Contact Added.")
 #        return 
+def prepare_encrypted_file(file_path, encrypted_path, key):
+    # Calculate the SHA-256 hash of the original file
+    file_hash = calculate_file_hash(file_path)
+    # Encrypt the original file using the AES key
+    # Create metadata for the file transfer
+    file_info = {
+        "filename": os.path.basename(file_path),  # Original filename
+        "file_size": os.path.getsize(file_path)+28,  # Encrypted file size
+        "file_hash": file_hash
+    }
+    metadata = json.dumps(file_info, sort_keys=True).encode("utf-8")
+    encrypt_file(file_path, encrypted_path, key, metadata)
+    # Return the metadata to the sender
+    return file_info
 
-def send():
+
+def send_encrypted_file(client_socket, encrypted_path):
+    # Open the already encrypted file
+    with open(encrypted_path, "rb") as file:
+
+        # Read and transmit the encrypted file in chunks
+        while True:
+            chunk = file.read(4096)
+
+            # Stop when the entire file has been read
+            if not chunk:
+                break
+
+            # Send the encrypted bytes
+            client_socket.sendall(chunk)
+
+def receive_encrypted_file(client_socket, save_path, file_size, key, metadata=b""):
+    # Validate the encrypted file size
+    if type(file_size) is not int or file_size < 28:
+        raise ValueError("Invalid encrypted file size")
+
+    # Create a temporary directory for the encrypted file
+    with tempfile.TemporaryDirectory() as temp_dir:
+
+        # Set the temporary encrypted file path
+        encrypted_path = os.path.join(temp_dir, "encrypted.bin")
+
+        # Track how many encrypted bytes remain
+        remaining_bytes = file_size
+
+        # Receive and store the encrypted file
+        with open(encrypted_path, "xb") as file:
+
+            while remaining_bytes > 0:
+
+                # Receive up to 4096 bytes
+                chunk = client_socket.recv(min(4096, remaining_bytes))
+
+                # Check for an incomplete transfer
+                if not chunk:
+                    raise ConnectionError("Incomplete file transfer")
+
+                # Write the encrypted bytes
+                file.write(chunk)
+
+                # Update the remaining byte count
+                remaining_bytes -= len(chunk)
+
+        # Decrypt and authenticate the received file
+        decrypt_file(encrypted_path, save_path, key, metadata)
+
+def send(key):
     # get email
     email = input("Enter Email: ").strip().lower()
     # validate email
@@ -96,40 +164,34 @@ def send():
 
     # tcp client send
     try:
-        client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        with client_socket:
-            client_socket.settimeout(2)
-            client_socket.connect((target['ip'], tcp_server_port))
-            file_info = {
-                "filename": os.path.basename(file_path),
-                "file_size": os.path.getsize(file_path)
-            }
-            # Convert file information into bytes
-            metadata = json.dumps(file_info).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            encrypted_path = os.path.join(temp_dir, "encrypted.bin")
+            client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            with client_socket:
+                client_socket.settimeout(2)
+                client_socket.connect((target['ip'], tcp_server_port))
+                file_info = prepare_encrypted_file(file_path, encrypted_path, key)
+                # Convert file information into bytes
+                metadata = json.dumps(file_info, sort_keys=True).encode("utf-8")
 
             # Send the length of the metadata
-            client_socket.sendall(len(metadata).to_bytes(4, "big"))
+                client_socket.sendall(len(metadata).to_bytes(4, "big"))
 
             # Send the metadata
-            client_socket.sendall(metadata)
-            client_socket.settimeout(60)
-            response = receive_exact(client_socket, 1)
-            if response != b"Y":
-                print("File transfer rejected")
-                return
-            client_socket.settimeout(60)
-            print("File transfer accepted")
-            with open(file_path, "rb") as file:
-                while True:
-                    chunk = file.read(4096)
-                    if not chunk:
-                        break
-                    client_socket.sendall(chunk)
-            confirmation = receive_exact(client_socket, 1)
-            if confirmation == b"5":
-                print("file transfer successful")
-            else:
-                print("File transfer failed")
+                client_socket.sendall(metadata)
+                client_socket.settimeout(60)
+                response = receive_exact(client_socket, 1)
+                if response != b"Y":
+                    print("File transfer rejected")
+                    return
+                client_socket.settimeout(60)
+                print("File transfer accepted")
+                send_encrypted_file(client_socket, encrypted_path)
+                confirmation = receive_exact(client_socket, 1)
+                if confirmation == b"5":
+                    print("file transfer successful")
+                else:
+                    print("File transfer failed")
     except socket.timeout:
         print("File transfer timed out")
     except ConnectionError as e:
@@ -221,7 +283,7 @@ def listen(stop_event):
 
     return 
 
-def listen_tcp(stop_event):
+def listen_tcp(stop_event, key):
     global pending_transfer, transfer_accepted
     print(f'TCP server is running on {server_ip}:{tcp_server_port}')
     while not stop_event.is_set():
@@ -237,12 +299,17 @@ def listen_tcp(stop_event):
                 file_info = json.loads(metadata.decode("utf-8"))
                 filename = file_info["filename"]
                 file_size = file_info["file_size"]
+                file_hash = file_info["file_hash"]
                 if not isinstance(filename, str) or not filename.strip():
                     raise ValueError("Invalid filename")
                 if "/" in filename or "\\" in filename or filename in (".",".."):
                     raise ValueError("Invalid filename")
-                if type(file_size) is not int or file_size < 0:
+                if type(file_size) is not int or file_size < 28:
                     raise ValueError("Invalid file size")
+                if not isinstance(file_hash, str) or len(file_hash) != 64:
+                    raise ValueError("Invalid file hash")
+                if any(char not in "0123456789abcdef" for char in file_hash):
+                    raise ValueError("Invalid file hash")
                 
 
                 with transfer_lock:
@@ -266,22 +333,15 @@ def listen_tcp(stop_event):
                 client_socket.settimeout(60)
                 os.makedirs("received_files", exist_ok=True)
                 save_path = os.path.join("received_files", filename)
-                remaining_bytes = file_size
-                with open(save_path, "xb") as f:
-                    try:
-                        while remaining_bytes > 0:
-                            chunk = client_socket.recv(min(4096, remaining_bytes))
-                            if not chunk: 
-                                raise ConnectionError("Incomplete file transfer")
-                            f.write(chunk)
-                            remaining_bytes -= len(chunk)
-                    except(OSError, ConnectionError):
-                        f.close()
-                        os.remove(save_path)
-                        raise
-
-                print("File data recieved")
-                client_socket.sendall(b"5")
+                with tempfile.TemporaryDirectory(dir ="received_files") as temp_dir:
+                    temp_path = os.path.join(temp_dir, "decrypted.bin")
+                    receive_encrypted_file(client_socket, temp_path, file_size, key, metadata)
+                    if not verify_file_hash(temp_path, file_hash):
+                        raise ValueError("file integrity verification failed")
+                    os.link(temp_path,save_path)
+                    print("file integrity verified")
+                    print("File data recieved")
+                    client_socket.sendall(b"5")
         except socket.timeout:
             continue
         except (ValueError, KeyError, TypeError, OSError) as e:
