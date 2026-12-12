@@ -150,7 +150,7 @@ def issue_tls_certificate(verified_email, csr_file, cert_file):
             "-days", "365",
             "-sha256",
             "-extfile", str(extensions)
-        ], check=True)
+        ], check=True, capture_output=True)
 
     finally:
         # Remove the temporary extensions file

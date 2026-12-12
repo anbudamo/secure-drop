@@ -90,7 +90,7 @@ def generate_tls_credentials(email):
             "-algorithm", "RSA",
             "-out", str(key_file),
             "-pkeyopt", "rsa_keygen_bits:2048"
-        ], check=True)
+        ], check=True, capture_output=True)
 
     # Generate the certificate signing request
     if not cert_file.exists():
