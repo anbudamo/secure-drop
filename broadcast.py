@@ -3,6 +3,7 @@ import socket
 import json
 import threading
 import os
+import secrets
 from time import sleep
 import tempfile
 from file_integrity import calculate_file_hash, verify_file_hash
@@ -30,28 +31,76 @@ user_data = None
 # shared transfer state
 buffer_lock = threading.Lock()
 buffer = []
-
+discovery_nonce = None
 pending_transfer = None
 transfer_accepted = False
 Transfer_event = threading.Event()
 transfer_lock = threading.Lock()
 
+
+def verify_discovered_peer(ip_address):
+    # Check each saved contact
+    for contact in user_data["contacts"]:
+        # Generate the expected certificate identity
+        peer_hostname = get_tls_identity(contact["email"])
+        try:
+            # Create a TCP connection
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_client:
+                # Set connection timeout
+                tcp_client.settimeout(2)
+                # Connect to the discovered IP address
+                tcp_client.connect((ip_address, tcp_server_port))
+                # Authenticate the peer through mutual TLS
+                with connect_to_peer(
+                    tcp_client, client_context, peer_hostname
+                ) as client_socket:
+                    # Identify this connection as discovery
+                    client_socket.sendall(b"D")
+                    # Check whether the peer also has us saved
+                    response = receive_exact(client_socket, 1)
+                    if response == b"Y":
+                        # Return the verified contact
+                        return {
+                            "name": contact["full_name"],
+                            "email": contact["email"],
+                            "ip": ip_address
+                        }
+        except (OSError, ValueError):
+            continue
+    # No trusted mutual contact was found
+    return None
+
+
 def discover_contacts():
-    # broadcast to clients 
-    data = {
-        "type": "discovery", 
-        "name": user_data['name'],
-        "email": user_data['email']
-        }
-    udp_socket.sendto(json.dumps(data).encode("utf-8"), (broadcast_ip, udp_server_port))
-
-    sleep(1)
-
-    contacts = []
+    global discovery_nonce
+    # Generate a fresh discovery nonce
     with buffer_lock:
-        contacts = buffer.copy()
         buffer.clear()
-
+        discovery_nonce = secrets.token_hex(16)
+    # Create an anonymous discovery request
+    data = {
+        "type": "discovery",
+        "nonce": discovery_nonce
+    }
+    # Broadcast the discovery request
+    udp_socket.sendto(
+        json.dumps(data).encode("utf-8"),
+        (broadcast_ip, udp_server_port)
+    )
+    # Allow time for discovery responses
+    sleep(1)
+    # Retrieve potential peers
+    with buffer_lock:
+        peers = buffer.copy()
+        buffer.clear()
+        discovery_nonce = None
+    # Store authenticated mutual contacts
+    contacts = []
+    # Verify each discovered peer
+    for peer in peers:
+        verified_contact = verify_discovered_peer(peer["ip"])
+        if verified_contact is not None:
+            contacts.append(verified_contact)
     return contacts
 
 
@@ -141,6 +190,7 @@ def send():
             # Establish the TLS connection
             with connect_to_peer(tcp_client, client_context, peer_hostname) as client_socket:
                 print("Secure connection:", client_socket.version())
+                client_socket.sendall(b"F")
                 # Prepare the original file metadata
                 file_info = prepare_file(file_path)
                 # Convert metadata into bytes
@@ -189,38 +239,45 @@ def respond_to_transfer(accept):
     print("File transfer decision submitted.")
 
 def listen(stop_event):
-    print(f'UDP server is running on {server_ip}:{udp_server_port}')
+    print(f"UDP server is running on {server_ip}:{udp_server_port}")
     while not stop_event.is_set():
         try:
             raw_data, client_address = udp_socket.recvfrom(1024)
-            data = json.loads(raw_data.decode('utf-8'))
-
-            if user_data['name'] == data['name'] and user_data['email'] == data['email']:
+            data = json.loads(raw_data.decode("utf-8"))
+            # Make sure the message is a dictionary
+            if not isinstance(data, dict):
                 continue
-
-            if data['type'] == "discovery":
-                for contact in user_data['contacts']:
-                    if contact['full_name'] == data['name'] and contact['email'] == data['email']:
-                        response = {
-                            'type': 'response',
-                            'name': user_data['name'],
-                            'email': user_data['email']
-                        }
-                        # print(f'Received broadcast from {client_address}')
-                        udp_socket.sendto(json.dumps(response).encode("utf-8"), client_address)
-                        break
-                    
-            elif data['type'] == "response":
-                for contact in user_data['contacts']:
-                    if contact['full_name'] == data['name'] and contact['email'] == data['email']:
-                        with buffer_lock:
-                            buffer.append({'name': data['name'], 'email': data['email'], 'ip': client_address[0]}) 
-                        break
-                    
+            # Retrieve the discovery nonce
+            nonce = data.get("nonce")
+            # Validate the nonce
+            if not isinstance(nonce, str) or len(nonce) != 32:
+                continue
+            # Handle incoming discovery requests
+            if data.get("type") == "discovery":
+                # Ignore our own discovery request
+                if nonce == discovery_nonce:
+                    continue
+                # Send an anonymous response
+                response = {
+                    "type": "response",
+                    "nonce": nonce
+                }
+                udp_socket.sendto(json.dumps(response).encode("utf-8"),client_address)
+            # Handle incoming discovery responses
+            elif data.get("type") == "response":
+                with buffer_lock:
+                    # Only accept responses for the active discovery request
+                    if discovery_nonce is None or nonce != discovery_nonce:
+                        continue
+                    # Save the potential peer's IP address
+                    peer = {"ip": client_address[0]}
+                      # Prevent duplicate entries
+                    if peer not in buffer:
+                        buffer.append(peer)
         except socket.timeout:
             continue
-
-    return 
+        except (ValueError, TypeError, OSError):
+            continue
 
 def listen_tcp(stop_event):
     global pending_transfer, transfer_accepted
@@ -238,11 +295,18 @@ def listen_tcp(stop_event):
                     peer_hostname = get_peer_hostname(client_socket)
                     authenticated_contact = None
                     for contact in user_data["contacts"]:
-                        if get_tls_identity(contact["email"]==peer_hostname):
+                        if get_tls_identity(contact["email"]) ==peer_hostname:
                             authenticated_contact = contact
                             break
                     if authenticated_contact is None:
                         raise ValueError("sender is not a trusted contact")
+                    client_socket.settimeout(2)
+                    connection_type = receive_exact(client_socket,1)
+                    if connection_type == b"D":
+                        client_socket.sendall(b"Y")
+                        continue
+                    if connection_type != b"F":
+                        raise ValueError("Invalid Connection type")
                     print("Authenticated sender:", authenticated_contact["email"])
                     print("Secure connection:", client_socket.version())
                     client_socket.settimeout(2)
