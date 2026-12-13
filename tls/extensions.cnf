@@ -1,0 +1,4 @@
+subjectAltName=DNS:beb13437d7d06cdd1dfd7a3e19efde00.securedrop
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth,clientAuth
