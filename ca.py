@@ -124,9 +124,8 @@ def initialize_tls_ca():
 
 def issue_tls_certificate(verified_email, csr_file, cert_file):
     initialize_tls_ca()
-    indentity = get_tls_identity(verified_email)
-    # Generate the verified user's TLS identity
     identity = get_tls_identity(verified_email)
+    # Generate the verified user's TLS identit
 
     # Define the certificate security requirements
     extensions = Path(cert_file).with_suffix(".ext")
@@ -157,4 +156,3 @@ def issue_tls_certificate(verified_email, csr_file, cert_file):
         extensions.unlink(missing_ok=True)
 
     return cert_file
-

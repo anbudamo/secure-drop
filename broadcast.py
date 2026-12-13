@@ -66,6 +66,7 @@ def verify_discovered_peer(ip_address):
                             "ip": ip_address
                         }
         except (OSError, ValueError):
+            print(f"Discovery authentication failed: {e}")
             continue
     # No trusted mutual contact was found
     return None
@@ -88,10 +89,11 @@ def discover_contacts():
         (broadcast_ip, udp_server_port)
     )
     # Allow time for discovery responses
-    sleep(1)
+    sleep(3)
     # Retrieve potential peers
     with buffer_lock:
         peers = buffer.copy()
+        print(f"Discovered peers: {peers}")
         buffer.clear()
         discovery_nonce = None
     # Store authenticated mutual contacts
@@ -407,4 +409,3 @@ def receive_exact(client_socket, size):
         data.extend(chunk)
 
     return bytes(data)
-

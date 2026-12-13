@@ -1,4 +1,5 @@
-from add_contacts import add_contact, list_contacts
+from add_contacts import add_contact, list_contacts, get_user_profile
+import broadcast
 from broadcast import respond_to_transfer, send, list_online_contacts
 def secure_drop_shell(cookie):
     ##global transfer_accepted
@@ -18,6 +19,9 @@ def secure_drop_shell(cookie):
             break
         elif command == "add": # if add command
             add_contact(cookie)
+            profile = get_user_profile(cookie)
+            if profile is not None:
+                broadcast.user_data = profile
             continue
         elif command == "list": # if list command
             list_online_contacts()
