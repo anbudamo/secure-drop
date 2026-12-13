@@ -65,7 +65,7 @@ def verify_discovered_peer(ip_address):
                             "email": contact["email"],
                             "ip": ip_address
                         }
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
             print(f"Discovery authentication failed: {e}")
             continue
     # No trusted mutual contact was found
